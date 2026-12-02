@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
+<meta name="sp-endpoint" content="https://script.google.com/macros/s/AKfycby_134IK51JPFszAwzr3_LXkDfu1ZsE94S-S56RcXrVZZBpOaECa1w4R38KPgIvcU8Z4Q/exec">
 <meta name="sp-photos" content="../">
 <style>html{-webkit-text-size-adjust:100%}body{margin:0;font-size:14px}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
@@ -184,6 +185,7 @@ details p{margin:6px 0;max-width:80ch}
         </select>
         <div class="seg" role="group" aria-label="Вид списка"><button type="button" data-view="cards" aria-pressed="true">Карточки</button><button type="button" data-view="table" aria-pressed="false">Таблица</button></div>
         <button class="primary" id="b-export" type="button">Скачать план в Excel</button>
+        <button class="primary" id="b-send" type="button" hidden>Отправить план менеджеру</button>
       </div>
     </div>
     <div class="legend"><span><i style="background:var(--good-soft);border:1px solid var(--good)"></i>размер распродан — к нему добавлен запас</span><span><i style="background:var(--warn-soft)"></i>лежит остаток у модели, которую не стоит повторять</span></div>
@@ -276,6 +278,7 @@ function parseSheet(rows,label,off,rowKeys){
       if(rec.recv==null&&rec.sold==null&&rec.stock==null)continue;records.push(rec);n++;}}
   return {n};
 }
+let srcFiles=[];
 async function readFiles(list){
   if(isExample){records=[];fileNames=[];isExample=false;}
   const msgs=[];
@@ -287,7 +290,7 @@ async function readFiles(list){
         const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});const res=parseSheet(rows,f.name+' '+sn,off,rk);total+=res.n;if(res.err&&!err)err=res.err;});
       let fp=0;if(total&&/\.xlsx$/i.test(f.name)){for(const im of await xlsxImages(buf)){const rk=keysBySheet[im.sheet];const b=rk&&(rk.get(im.row)||rk.get(im.row+1));if(!b)continue;
         const url=URL.createObjectURL(im.blob);const [k3,k2]=photoKeys(b);if(!photos.user.has(k3)){photos.user.set(k3,url);fp++;}if(!photos.user.has(k2))photos.user.set(k2,url);}}
-      if(total){fileNames.push(f.name+' · '+total+' строк'+(fp?' · '+fp+' фото':''));}else msgs.push(f.name+': '+(err||'нет строк с данными'));
+      if(total){srcFiles.push(f);fileNames.push(f.name+' · '+total+' строк'+(fp?' · '+fp+' фото':''));}else msgs.push(f.name+': '+(err||'нет строк с данными'));
     }catch(e){msgs.push(f.name+': не удалось прочитать файл. Сохраните его как .xlsx или .csv и загрузите снова.');}
   }
   if(pics)fileNames.push('Фото: '+pics+' файл(ов)');
@@ -408,7 +411,7 @@ function renderTable(){
 }
 
 // example data (invented)
-function sample(){
+function sample(){srcFiles=[];
   // invented quantities on real catalogue models, so the example shows photos
   const defs=[['Gran Sasso','60139','81001','598','Футболка',53,[1,2,2,2,1,1],[1,2,2,2,1,0]],['Gran Sasso','60115','81001','099','Футболка с длинным рукавом',64,[1,2,2,2,1,1],[1,2,2,1,1,0]],
    ['Gran Sasso','55126','14290','046','Джемпер на молнии',67,[1,1,2,2,1,1],[1,1,2,2,1,1]],['Gran Sasso','45167','14790','598','Джемпер',90,[1,1,2,2,1,1],[0,1,1,1,0,0]],
@@ -429,7 +432,7 @@ drop.addEventListener('drop',e=>{if(e.dataTransfer.files.length)readFiles([...e.
 ['#s-target','#s-floor','#s-up'].forEach(id=>$(id).addEventListener('input',render));
 $('#f-brand').addEventListener('change',renderTable);$('#f-status').addEventListener('change',renderTable);$('#curve-brand').addEventListener('change',renderCurve);
 $('#b-sample').addEventListener('click',sample);
-$('#b-clear').addEventListener('click',()=>{records=[];fileNames=[];isExample=false;for(const u of new Set(photos.user.values()))URL.revokeObjectURL(u);photos.user.clear();$('#msg').textContent='';render();});
+$('#b-clear').addEventListener('click',()=>{srcFiles=[];records=[];fileNames=[];isExample=false;for(const u of new Set(photos.user.values()))URL.revokeObjectURL(u);photos.user.clear();$('#msg').textContent='';render();});
 document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{view=b.dataset.view;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));$('#cards').hidden=view!=='cards';$('#tblwrap').hidden=view!=='table';}));
 if(CLIENT){$('#clientline').textContent='Для '+CLIENT;$('#clientline').hidden=false;}
 const PBASE=(document.querySelector('meta[name="sp-photos"]')||{}).content||'';
@@ -449,13 +452,33 @@ async function save(name,wb){
 $('#b-template').addEventListener('click',()=>{
   const ws=XLSX.utils.aoa_to_sheet([['Бренд','Модель','Ткань','Цвет','Описание','Размер','Пришло','Продано','Остаток','Цена, €'],['Gran Sasso','60123','81010','005','Футболка','50',2,2,0,62],['Gran Sasso','60123','81010','005','Футболка','52',3,2,1,62]]);
   ws['!cols']=[12,10,10,8,18,8,8,8,8,8].map(w=>({wch:w}));const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Остатки и продажи');save('Шаблон_остатки_и_продажи.xlsx',wb);});
-$('#b-export').addEventListener('click',()=>{
+function planWb(){
   const A=last;const allSizes=[...new Set(A.lines.flatMap(l=>l.sizes.map(s=>s.size)))].sort(cmpSize);
   const head=['Статус','Бренд','Модель','Ткань','Цвет','Описание','Пришло','Продано','Остаток','% продаж',...allSizes,'Итого, шт.','Цена, €','Сумма, €'];
   const rows=A.lines.map(l=>{const m=Object.fromEntries(l.rec.map(r=>[r.size,r.q]));return [ST_LABEL[l.status],l.brand,l.model,l.fabric,l.colour,l.descr,l.recv,l.sold,l.stock,Math.round(l.st*100)/100,...allSizes.map(s=>m[s]||null),l.qty||null,l.price||null,l.sum||null];});
   const ws1=XLSX.utils.aoa_to_sheet([head,...rows]);
   const ws2=XLSX.utils.aoa_to_sheet([['Бренд','Пришло, шт.','Продано, шт.','Остаток, шт.','% продаж','Продано, € опт','Повторить сейчас, €','Бюджет на сезон, €'],...A.brands.map(b=>[b.brand,b.recv,b.sold,b.stock,Math.round(b.st*100)/100,Math.round(b.soldE),Math.round(b.reorder),Math.round(b.budget)]),[],['Цель продаж',A.T],['Не повторять ниже',A.F],['Запас к распроданным',A.U]]);
-  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws1,'Дозаказ');XLSX.utils.book_append_sheet(wb,ws2,'Бюджет');save('План_дозаказа.xlsx',wb);});
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws1,'Дозаказ');XLSX.utils.book_append_sheet(wb,ws2,'Бюджет');return wb;}
+$('#b-export').addEventListener('click',()=>save('План_дозаказа.xlsx',planWb()));
+
+const ENDPOINT=(document.querySelector('meta[name="sp-endpoint"]')||{}).content||'';
+if(ENDPOINT){$('#b-send').hidden=false;const pv=document.querySelector('.privacy');if(pv&&pv.lastChild)pv.lastChild.textContent='Файлы обрабатываются в вашем браузере. Менеджеру они уходят, только когда вы нажмёте «Отправить план менеджеру»';}
+function b64(buf){const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s);}
+let sending=false;
+$('#b-send').addEventListener('click',async()=>{
+  const msg=$('#msg'),b=$('#b-send');if(sending)return;
+  if(isExample||!srcFiles.length||!last||!last.lines.length){msg.className='msg';msg.textContent='Сначала загрузите свой файл с остатками и продажами.';return;}
+  sending=true;b.disabled=true;const t0=b.textContent;b.textContent='Отправляем…';
+  try{
+    const plan=XLSX.write(planWb(),{bookType:'xlsx',type:'array'});
+    const files=[];for(const f of srcFiles)files.push({name:f.name,b64:b64(await f.arrayBuffer())});
+    const A=last;const totals={lines:A.lines.filter(l=>l.qty).length,qty:A.lines.reduce((s,l)=>s+(l.qty||0),0),sum:A.lines.reduce((s,l)=>s+(l.sum||0),0),budget:A.brands.reduce((s,x)=>s+(x.budget||0),0)};
+    const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({client:CLIENT,files,plan:{name:'План_дозаказа.xlsx',b64:b64(plan)},totals})});
+    const j=await r.json().catch(()=>({}));if(!j.ok)throw new Error(j.error||'fail');
+    msg.className='msg ok';msg.textContent='План отправлен менеджеру. Спасибо!';
+  }catch(e){msg.className='msg';msg.textContent=e&&e.message==='too_large'?'Файлы слишком большие для отправки. Пришлите их менеджеру почтой.':'Не удалось отправить план. Проверьте интернет и нажмите ещё раз.';}
+  finally{sending=false;b.disabled=false;b.textContent=t0;}
+});
 
 sample();
 })();
