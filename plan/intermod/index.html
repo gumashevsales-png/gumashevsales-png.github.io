@@ -450,7 +450,7 @@ function parseSheet(rows,label,off,rowKeys){
   return {n};
 }
 let srcFiles=[];
-async function readFiles(list){
+async function readFiles(list){orderBrand=null;
   if(isExample){records=[];fileNames=[];isExample=false;}
   const msgs=[];
   let pics=0;
@@ -582,7 +582,7 @@ function renderTable(){
 }
 
 // example data (invented)
-function sample(){srcFiles=[];
+function sample(){orderBrand=null;srcFiles=[];
   // invented quantities on real catalogue models, so the example shows photos
   const defs=[['Gran Sasso','60139','81001','598','Футболка',53,[1,2,2,2,1,1],[1,2,2,2,1,0]],['Gran Sasso','60115','81001','099','Футболка с длинным рукавом',64,[1,2,2,2,1,1],[1,2,2,1,1,0]],
    ['Gran Sasso','55126','14290','046','Джемпер на молнии',67,[1,1,2,2,1,1],[1,1,2,2,1,1]],['Gran Sasso','45167','14790','598','Джемпер',90,[1,1,2,2,1,1],[0,1,1,1,0,0]],
@@ -663,7 +663,7 @@ document.addEventListener('keydown', e => {
 
 document.addEventListener('click', e => {
   if (!orderBrand) return;
-  if (e.target.closest('#olist') || e.target.closest('button.tab')) return;
+  if (e.target.closest('#olist') || e.target.closest('button.tab') || e.target.closest('#ordernote details')) return;
   orderBrand = null;
   orderNote();
 });
