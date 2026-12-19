@@ -348,7 +348,8 @@ function orderList(name){
     if(descrLine)body.append(el('div','sub',descrLine));
     const sizes=el('div','osizes');for(const k of Object.keys(o.sizes||{}).sort(cmpSize)){const x=el('span','osize');x.append(el('small',null,k),el('b',null,String(o.sizes[k])));sizes.append(x);}
     body.append(sizes,el('div','sub','Всего: '+sum(o)+' шт.'));
-    const l = last ? last.lines.find(x => x.brand===o.brand && x.model===o.model && x.fabric===o.fabric && x.colour===o.colour) : null;
+    const ck=c=>String(c||'').trim();
+    const l = last ? last.lines.find(x => x.brand===o.brand && x.model===o.model && x.fabric===o.fabric && ck(x.colour)===ck(o.colour)) : null;
     if(l){
       body.append(el('div','sub','Продано: '+fmt(l.sold)+' · Остаток: '+fmt(l.stock)+' · '+pct(l.st)));
       if(l.status) body.append(el('span','pill p'+l.status, ST_LABEL[l.status]));
@@ -367,7 +368,7 @@ function refreshOrderList(){
   if(!orderBrand)return;
   const box=$('#ordernote');
   const list=orderList(orderBrand);
-  const hint=[...box.children].find(x=>x.classList.contains('sub')&&x.textContent.startsWith('Нажмите на марку'));
+  const hint=document.getElementById('order-hint');
   if(hint&&hint.nextSibling)box.insertBefore(list,hint.nextSibling);
   else if(hint)box.append(list);
   else box.append(list);
@@ -387,7 +388,7 @@ function orderNote(){
     b.type='button';b.dataset.brand=name;b.setAttribute('aria-controls','olist');b.dataset.label=name+' · '+q+' шт.'+(loaded.has(name)?' · продажи загружены':'');paintTab(b);
     b.addEventListener('click',()=>{orderBrand=orderBrand===name?null:name;chips.querySelectorAll('button.tab').forEach(paintTab);refreshOrderList();});
     chips.append(b);}
-  box.append(chips,el('span','sub','Нажмите на марку, чтобы увидеть заказанные модели.'));
+  const hint=el('span','sub','Нажмите на марку, чтобы увидеть заказанные модели.');hint.id='order-hint';box.append(chips,hint);
   box.append(el('span','sub','Загрузите выгрузку продаж из 1С в Excel или CSV (с начала сезона). Нужны модель или артикул (можно в названии товара или штрихкоде), цвет, размер и количество. Пришедшее количество и цены подставятся из заказа.'));
   if(orderInfo.nosize)box.append(el('span','msg','Без распознанного размера: '+orderInfo.nosize+' строк — они учтены по модели, но не по размерам.'));
   if(orderInfo.unmatched.length){const d=el('details');d.append(el('summary',null,'Не найдено в заказе FW26-27: '+orderInfo.unmatched.length+' строк (не учтены)'));
