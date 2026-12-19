@@ -118,6 +118,9 @@ details p{margin:6px 0;max-width:80ch}
 .sg tr.re td:first-child{color:var(--accent);font-weight:700}
 @media (max-width:560px){h1{font-size:22px}.crow{grid-template-columns:38px 1fr 110px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.ordernote{display:flex;flex-direction:column;gap:8px;background:var(--accent-soft);border-radius:10px;padding:14px}
+.ordernote[hidden]{display:none}
+.chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 </style>
 
 <div class="wrap">
@@ -150,6 +153,7 @@ details p{margin:6px 0;max-width:80ch}
       <button id="b-sample" type="button">Показать пример</button>
       <button id="b-clear" type="button">Очистить</button>
     </div>
+    <div class="ordernote" id="ordernote" hidden></div>
     <div class="files" id="files"></div>
     <div class="msg" id="msg" role="status"></div>
     <details>
@@ -211,7 +215,7 @@ const FIELDS={
   brand:['бренд','марка','brand'],season:['сезон','season'],
   model:['модель','артикул','model','article','style'],fabric:['ткань','fabric','материал'],
   colour:['цвет','colour','color','col.'],descr:['описание','наименование','номенклатура','description','товар'],
-  size:['размер','size','taglia'],
+  size:['размер','size','taglia','характеристик'],
   recv:['пришло','получено','заказано','заказ','приход','закуплено','ordered','received','qty','кол-во','количество'],
   sold:['продано','продажи','продаж','sold','реализ'],
   stock:['остаток','остатки','склад','stock','balance'],
@@ -230,13 +234,110 @@ const txt=v=>v==null?'':String(v).trim();
 
 let records=[];let fileNames=[];let isExample=false;
 
+// ---- the client's own order: stored encrypted beside the page, opened by the key in the personal link (#z=...)
+let ORDER=null, orderInfo={unmatched:[],nosize:0};
+const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+async function loadOrder(){
+  const m=/[#&]z=([A-Za-z0-9_-]{40,})/.exec(location.hash);if(!m)return false;
+  try{
+    const r=await fetch('order.enc',{cache:'no-store'});if(!r.ok)throw 0;
+    const buf=new Uint8Array(await r.arrayBuffer());
+    const key=await crypto.subtle.importKey('raw',unb64(m[1]),'AES-GCM',false,['decrypt']);
+    const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.subarray(0,12)},key,buf.subarray(12));
+    ORDER=JSON.parse(new TextDecoder().decode(plain));
+    ORDER.forEach(o=>{if(o.img){const k=photoKeys(o)[0];photos.order.set(k,o.img);}});
+    return true;
+  }catch(e){$('#msg').className='msg';$('#msg').textContent='Не удалось открыть ваш заказ: проверьте, что ссылка скопирована целиком.';return false;}
+}
+const sq=s=>String(s??'').toLowerCase().replace(/ё/g,'е').replace(/[^a-z0-9а-я]+/g,'');
+const toks=s=>String(s??'').toLowerCase().replace(/ё/g,'е').split(/[^a-z0-9а-я]+/).filter(Boolean);
+const noz=s=>s.replace(/^0+(?=\d)/,'');
+const RU={black:['черн'],blue:['син','голуб'],navy:['син','темносин'],darkblue:['темносин','син'],grey:['сер'],darkgrey:['темносер'],dkgrey:['темносер'],
+  brown:['коричн'],dkbrown:['темнокоричн'],darkbrown:['темнокоричн'],beige:['беж'],burgundy:['бордо'],smoke:['дымч']};
+function matchLine(r){
+  const bc=String(r.barcode||'').replace(/\D/g,'');
+  const parts=[r.model,r.fabric,r.colour,r.descr];for(const c of [bc,...(parts.join(' ').match(/(?<!\d)\d{13}(?!\d)/g)||[])])if(c.length===13)parts.push(c.slice(0,5),c.slice(5,10),c.slice(10));
+  const hay=sq(parts.join(' ')),T=toks(parts.join(' '));
+  let best=[],bestScore=0;
+  for(const o of ORDER){
+    const must=o.must.map(sq);if(!must.every(x=>hay.includes(x)))continue;
+    const rest=T.filter(t=>!must.includes(t)).map(noz);const resth=must.reduce((h,x)=>h.replace(x,' '),hay);
+    let col=0;
+    for(const c of o.col){const k=sq(c);if(!k)continue;
+      if(/^\d+$/.test(k)){if(rest.includes(noz(k)))col=Math.max(col,3);}
+      else if(k.length<=2){if(rest.includes(k))col=Math.max(col,k.length);}
+      else if(resth.includes(k))col=Math.max(col,k.length);
+      else if((RU[k]||[]).some(w=>resth.includes(w)))col=Math.max(col,3);}
+    const score=must.join('').length*100+col;
+    if(score>bestScore){best=[[o,col]];bestScore=score;}else if(score===bestScore)best.push([o,col]);
+  }
+  if(!best.length)return null;
+  if(best.length===1){const [o,col]=best[0];
+    if(col||!o.col.length)return o;
+    // the only candidate: accept it unless the row names another colour code
+    const c=noz(sq(r.colour));return !c||!/^\d+$/.test(c)?o:null;}
+  return null;
+}
+function sizeFor(o,r){
+  const keys=Object.keys(o.sizes);const raw=String(r.size??'').replace(',','.').replace('½','.5').toUpperCase();
+  if(keys.includes(raw))return raw;
+  const t=raw.split(/[^0-9A-Z.]+/).filter(Boolean);for(const x of t)if(keys.includes(x))return x;
+  const n=/(?:^|[\s,;(])(?:р|разм|размер)\.?\s*(\d{2}(?:[.,]5)?)(?![0-9])/i.exec(String(r.descr||'')+' '+String(r.model||''));
+  if(n&&keys.includes(n[1].replace(',','.')))return n[1].replace(',','.');
+  return null;
+}
+function withOrder(rows){
+  orderInfo={unmatched:[],nosize:0};
+  const out=[],seen=new Map();
+  for(const r of rows){
+    const o=matchLine(r);
+    if(!o){orderInfo.unmatched.push([r.model,r.fabric,r.colour,r.descr!==r.model?r.descr:''].filter(Boolean).join(' '));continue;}
+    let size=sizeFor(o,r);if(size==null){size=String(r.size||'—');orderInfo.nosize++;}
+    const rec={brand:o.brand,model:o.model,fabric:o.fabric,colour:o.colour,descr:o.descr,price:o.price,size};
+    for(const f of ['recv','sold','stock'])if(r[f]!=null)rec[f]=r[f];
+    out.push(rec);
+    let s=seen.get(o);if(!s){s={recv:false,sold:false,stock:false,sizes:new Set()};seen.set(o,s);}
+    s.sizes.add(size);for(const f of ['recv','sold','stock'])if(r[f]!=null)s[f]=true;
+  }
+  const brands=new Map();
+  for(const [o,s] of seen){let b=brands.get(o.brand);if(!b){b={sold:false,stock:false};brands.set(o.brand,b);}b.sold=b.sold||s.sold;b.stock=b.stock||s.stock;}
+  // add what was delivered; brands with no uploaded sales stay out of the calculation
+  for(const o of ORDER){
+    const b=brands.get(o.brand);if(!b)continue;
+    const s=seen.get(o)||{recv:false,sold:false,stock:false};
+    if(s.recv)continue;
+    for(const size in o.sizes){
+      const rec={brand:o.brand,model:o.model,fabric:o.fabric,colour:o.colour,descr:o.descr,price:o.price,size,recv:o.sizes[size]};
+      if(b.sold||!b.stock){if(!s.sold)rec.sold=0;else if(!s.sizes.has(size))rec.sold=0;}
+      else if(!(s.sizes&&s.sizes.has(size)))rec.stock=0; // stock report only: what is absent is sold
+      out.push(rec);
+    }
+  }
+  return out;
+}
+function orderNote(){
+  if(!ORDER)return;
+  const box=$('#ordernote');box.hidden=false;box.replaceChildren();
+  const by=new Map();for(const o of ORDER){const q=Object.values(o.sizes).reduce((a,b)=>a+b,0);const b=by.get(o.brand)||[0,0];b[0]+=q;b[1]++;by.set(o.brand,b);}
+  const all=[...by.values()].reduce((a,b)=>a+b[0],0);
+  const loaded=new Set((last?last.brands:[]).map(b=>b.brand));
+  box.append(el('strong',null,'Ваш заказ FW26-27 уже здесь: '+all+' шт.'));
+  const chips=el('div','files');for(const [name,[q,n]] of by)chips.append(el('span','chip'+(loaded.has(name)?' on':''),name+' · '+q+' шт.'+(loaded.has(name)?' · продажи загружены':'')));
+  box.append(chips);
+  box.append(el('span','sub','Загрузите выгрузку продаж из 1С в Excel или CSV (с начала сезона). Нужны модель или артикул (можно в названии товара или штрихкоде), цвет, размер и количество. Пришедшее количество и цены подставятся из заказа.'));
+  if(orderInfo.nosize)box.append(el('span','msg','Без распознанного размера: '+orderInfo.nosize+' строк — они учтены по модели, но не по размерам.'));
+  if(orderInfo.unmatched.length){const d=el('details');d.append(el('summary',null,'Не найдено в заказе FW26-27: '+orderInfo.unmatched.length+' строк (не учтены)'));
+    d.append(el('p',null,orderInfo.unmatched.slice(0,40).join('; ')+(orderInfo.unmatched.length>40?' …':'')));box.append(d);}
+}
+
+
 function kindFromName(name){name=name.toLowerCase();if(/остат|stock|склад/.test(name))return 'stock';if(/продаж|продано|sold|реализ/.test(name))return 'sold';return 'recv';}
 // ---- photos: brand catalogue (published beside the page), pictures inside the buyer's Excel, image files
 const CLIENT='Intermod';
-const photos={user:new Map(),cat:{}};
+const photos={user:new Map(),order:new Map(),cat:{}};
 const nk=s=>String(s||'').toLowerCase().replace(/\s+/g,'').replace(/\//g,'');
 function photoKeys(l){const m=nk(l.model),f=nk(l.fabric),c=nk(l.colour);return [m+'_'+f+'_'+c,m+'_'+f,m+'_'+c,m];}
-function photoFor(l){const ks=photoKeys(l);for(const k of ks)if(photos.user.has(k))return photos.user.get(k);for(const k of ks)if(photos.cat[k])return photos.cat[k];return null;}
+function photoFor(l){const ks=photoKeys(l);for(const k of ks)if(photos.user.has(k))return photos.user.get(k);for(const k of ks)if(photos.cat[k])return photos.cat[k];return photos.order.get(ks[0])||null;}
 function addImageFile(f){const base=f.name.replace(/\.[^.]+$/,'').toLowerCase();const p=base.split(/[_\-\s\/.]+/).filter(Boolean);if(!p.length)return false;const url=URL.createObjectURL(f);
   [p.slice(0,3),p.slice(0,2),p.slice(0,1)].forEach(x=>{const k=x.join('_');if(k&&!photos.user.has(k))photos.user.set(k,url);});return true;}
 async function unzip(buf){const u=new Uint8Array(buf),dv=new DataView(buf);let e=u.length-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)return null;
@@ -261,20 +362,24 @@ async function xlsxImages(buf){try{const z=await unzip(buf);if(!z)return [];cons
 
 function parseSheet(rows,label,off,rowKeys){
   let hi=-1,map=null;
-  for(let i=0;i<Math.min(rows.length,15);i++){const m=mapHeaders(rows[i]);if((m.model!=null||m.barcode!=null)&&Object.keys(m).length>=3){hi=i;map=m;break;}}
+  for(let i=0;i<Math.min(rows.length,15);i++){const m=mapHeaders(rows[i]);if(ORDER){if((m.model!=null||m.barcode!=null||m.descr!=null)&&Object.keys(m).length>=2){hi=i;map=m;break;}}
+    else if((m.model!=null||m.barcode!=null)&&Object.keys(m).length>=3){hi=i;map=m;break;}}
   if(hi<0)return {n:0,err:'не нашёл строку с заголовками (нужна хотя бы колонка «Модель» или «Штрихкод»)'};
   const hs=rows[hi];const sizeCols=[];hs.forEach((h,i)=>{if(isSizeHeader(h)&&!Object.values(map).includes(i))sizeCols.push(i);});
-  const wide=map.size==null&&sizeCols.length>0;const kind=kindFromName(label);let n=0;
+  const wide=map.size==null&&sizeCols.length>0;let kind=kindFromName(label);if(ORDER&&kind==='recv'&&!/заказ|приход|поступ/i.test(label))kind='sold';let n=0;
   for(let r=hi+1;r<rows.length;r++){const row=rows[r];if(!row||!row.length)continue;
     let model=txt(row[map.model]),fabric=txt(row[map.fabric]),colour=txt(row[map.colour]);
     const bc=txt(row[map.barcode]).replace(/\D/g,'');
     if(!model&&bc.length===13){model=bc.slice(0,5);fabric=bc.slice(5,10);colour=bc.slice(10);}
+    if(ORDER&&!model)model=txt(row[map.descr])||bc;
     if(!model||/итог|total|всего/i.test(model))continue;
-    const base={brand:txt(row[map.brand])||'Без бренда',model,fabric,colour,descr:txt(row[map.descr]),price:num(row[map.price])};
+    const base={brand:txt(row[map.brand])||'Без бренда',model,fabric,colour,descr:txt(row[map.descr]),price:num(row[map.price]),barcode:bc};
     if(rowKeys)rowKeys.set(r+(off||0),base);
     if(wide){for(const c of sizeCols){const q=num(row[c]);if(!q)continue;records.push({...base,size:txt(hs[c]),[kind]:q});n++;}}
     else{const size=txt(row[map.size])||'—';const rec={...base,size};
       for(const f of ['recv','sold','stock']){const v=num(row[map[f]]);if(v!=null)rec[f]=v;}
+      // in a 1C sales report a plain «Количество» column means sold
+      if(ORDER&&map.sold==null&&map.stock==null&&rec.recv!=null&&/кол|qty|quantity/i.test(String(hs[map.recv]))&&kind!=='stock'){rec.sold=rec.recv;delete rec.recv;}
       if(rec.recv==null&&rec.sold==null&&rec.stock==null)continue;records.push(rec);n++;}}
   return {n};
 }
@@ -301,7 +406,7 @@ async function readFiles(list){
 function aggregate(){
   const T=+$('#s-target').value/100||.8, F=+$('#s-floor').value/100, U=+$('#s-up').value/100;
   const cells=new Map();
-  for(const r of records){const k=[r.brand,r.model,r.fabric,r.colour,r.size].join('|');let c=cells.get(k);
+  for(const r of (ORDER&&!isExample?withOrder(records):records)){const k=[r.brand,r.model,r.fabric,r.colour,r.size].join('|');let c=cells.get(k);
     if(!c){c={brand:r.brand,model:r.model,fabric:r.fabric,colour:r.colour,size:r.size,descr:r.descr,price:r.price};cells.set(k,c);}
     for(const f of ['recv','sold','stock'])if(r[f]!=null)c[f]=(c[f]||0)+r[f];
     if(r.price&&!c.price)c.price=r.price;if(r.descr&&!c.descr)c.descr=r.descr;}
@@ -353,7 +458,7 @@ function render(){
   // selects
   const opts=['Все бренды',...A.brands.map(b=>b.brand)];
   for(const id of ['#f-brand','#curve-brand']){const s=$(id);const v=s.value;s.replaceChildren(...opts.map((o,i)=>{const op=el('option',null,o);op.value=i?o:'all';return op;}));if([...s.options].some(o=>o.value===v))s.value=v;}
-  renderCurve();renderTable();
+  renderCurve();renderTable();orderNote();
   $('#b-export').disabled=!A.lines.length;
 }
 function renderCurve(){
@@ -480,7 +585,8 @@ $('#b-send').addEventListener('click',async()=>{
   finally{sending=false;b.disabled=false;b.textContent=t0;}
 });
 
-sample();
+(async()=>{if(await loadOrder()){$('#b-sample').hidden=true;render();}else{const e=$('#msg').textContent;sample();if(e)$('#msg').textContent=e;}})();
+window.addEventListener('hashchange',()=>location.reload());
 })();
 </script>
 
