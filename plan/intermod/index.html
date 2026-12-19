@@ -332,12 +332,14 @@ let orderBrand=null;
 function orderList(name){
   const rows=ORDER.filter(o=>o.brand===name);
   const panel=el('div','olist');panel.id='olist';
+  if(!rows.length){panel.append(el('div','sub','По этой марке пока нет заказанных моделей.'));return panel;}
   const sum=o=>Object.values(o.sizes).reduce((a,b)=>a+b,0);
   panel.append(el('div','sub',name+': '+rows.length+' позиций, '+rows.reduce((a,o)=>a+sum(o),0)+' шт.'));
   const grid=el('div','ogrid');
   for(const o of rows){const colour=o.colour&&o.colour!=='000'?o.colour:'';
-    const c=el('article','ocard'+(o.img?'':' nophoto'));
-    if(o.img){const im=el('img','ph');im.loading='lazy';im.alt=[o.model,o.fabric,colour].filter(Boolean).join(' / ');im.src=o.img;c.append(im);}
+    const okImg=o.img&&/^(https?:|data:image\/|blob:|\/|\.\.?\/)/.test(o.img);
+    const c=el('article','ocard'+(okImg?'':' nophoto'));
+    if(okImg){const im=el('img','ph');im.loading='lazy';im.alt=[o.model,o.fabric,colour].filter(Boolean).join(' / ');im.src=o.img;c.append(im);}
     const body=el('div','obody');
     body.append(el('div','code',[o.model,o.fabric].filter(Boolean).join(' / ')));
     if(colour)body.append(el('div','ocolour','Цвет: '+colour));
@@ -355,8 +357,13 @@ function orderList(name){
 }
 function refreshOrderList(){
   const old=document.getElementById('olist');if(old)old.remove();
+  if(!orderBrand)return;
   const box=$('#ordernote');
-  if(orderBrand)box.append(orderList(orderBrand));
+  const list=orderList(orderBrand);
+  const hint=[...box.children].find(x=>x.classList.contains('sub')&&x.textContent.startsWith('Нажмите на марку'));
+  if(hint&&hint.nextSibling)box.insertBefore(list,hint.nextSibling);
+  else if(hint)box.append(list);
+  else box.append(list);
 }
 function paintTab(b){const open=orderBrand===b.dataset.brand;
   b.classList.toggle('open',open);b.setAttribute('aria-expanded',String(open));b.textContent=b.dataset.label+(open?' ▴':' ▾');}
@@ -370,7 +377,7 @@ function orderNote(){
   box.append(el('strong',null,'Ваш заказ FW26-27 уже здесь: '+all+' шт.'));
   const chips=el('div','files');for(const [name,[q,n]] of by){
     const b=el('button','chip tab'+(loaded.has(name)?' on':''));
-    b.type='button';b.dataset.brand=name;b.dataset.label=name+' · '+q+' шт.'+(loaded.has(name)?' · продажи загружены':'');paintTab(b);
+    b.type='button';b.dataset.brand=name;b.setAttribute('aria-controls','olist');b.dataset.label=name+' · '+q+' шт.'+(loaded.has(name)?' · продажи загружены':'');paintTab(b);
     b.addEventListener('click',()=>{orderBrand=orderBrand===name?null:name;chips.querySelectorAll('button.tab').forEach(paintTab);refreshOrderList();});
     chips.append(b);}
   box.append(chips,el('span','sub','Нажмите на марку, чтобы увидеть заказанные модели.'));
@@ -379,7 +386,7 @@ function orderNote(){
   if(orderInfo.unmatched.length){const d=el('details');d.append(el('summary',null,'Не найдено в заказе FW26-27: '+orderInfo.unmatched.length+' строк (не учтены)'));
     d.append(el('p',null,orderInfo.unmatched.slice(0,40).join('; ')+(orderInfo.unmatched.length>40?' …':'')));box.append(d);}
   refreshOrderList();
-  window.scrollTo({top:y,behavior:'instant'});
+  window.scrollTo(0,y);
 }
 
 
