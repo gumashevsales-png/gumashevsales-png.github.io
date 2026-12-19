@@ -405,6 +405,7 @@ function applyOngoing(){
   const o=$('#f-status').querySelector('option[value="3"]');if(o)o.textContent=ST_LABEL[3];
 }
 function orderLayout(){
+  if(document.querySelector('.setbox'))return;
   const drop=$('#drop'),row=drop.parentElement,panel=row.parentElement;
   const set=panel.querySelector('.settings'),d=el('details','setbox');d.append(el('summary',null,'Настройки расчёта'),set);
   const og=el('label','ongoing'),cb=el('input');cb.type='checkbox';cb.id='s-ongoing';cb.checked=true;
@@ -492,7 +493,7 @@ function parseSheet(rows,label,off,rowKeys){
   return {n};
 }
 let srcFiles=[];
-async function readFiles(list){orderBrand=null;
+async function readFiles(list){orderBrand=null;allCards=false;
   if(isExample){records=[];fileNames=[];isExample=false;}
   const msgs=[];
   let pics=0;
@@ -566,6 +567,7 @@ function render(){
   // selects
   const opts=['Все бренды',...A.brands.map(b=>b.brand)];
   for(const id of ['#f-brand','#curve-brand']){const s=$(id);const v=s.value;s.replaceChildren(...opts.map((o,i)=>{const op=el('option',null,o);op.value=i?o:'all';return op;}));if([...s.options].some(o=>o.value===v))s.value=v;}
+  const o3=$('#f-status').querySelector('option[value="3"]');if(o3)o3.textContent=ST_LABEL[3];
   if(ORDER&&!isExample&&A.brands.length){
     const have=new Set(A.brands.map(b=>b.brand)),missing=[...new Set(ORDER.map(o=>o.brand))].filter(n=>!have.has(n));
     const total=A.brands.reduce((a,b)=>a+(b.noPrice===b.models?0:b.budget),0);
@@ -635,7 +637,7 @@ function renderTable(){
 }
 
 // example data (invented)
-function sample(){orderBrand=null;srcFiles=[];
+function sample(){orderBrand=null;allCards=false;srcFiles=[];
   // invented quantities on real catalogue models, so the example shows photos
   const defs=[['Gran Sasso','60139','81001','598','Футболка',53,[1,2,2,2,1,1],[1,2,2,2,1,0]],['Gran Sasso','60115','81001','099','Футболка с длинным рукавом',64,[1,2,2,2,1,1],[1,2,2,1,1,0]],
    ['Gran Sasso','55126','14290','046','Джемпер на молнии',67,[1,1,2,2,1,1],[1,1,2,2,1,1]],['Gran Sasso','45167','14790','598','Джемпер',90,[1,1,2,2,1,1],[0,1,1,1,0,0]],
@@ -656,7 +658,7 @@ drop.addEventListener('drop',e=>{if(e.dataTransfer.files.length)readFiles([...e.
 ['#s-target','#s-floor','#s-up'].forEach(id=>$(id).addEventListener('input',render));
 $('#f-brand').addEventListener('change',renderTable);$('#f-status').addEventListener('change',renderTable);$('#curve-brand').addEventListener('change',renderCurve);
 $('#b-sample').addEventListener('click',sample);
-$('#b-clear').addEventListener('click',()=>{if(srcFiles.length&&!confirm('Убрать загруженные файлы?'))return;orderBrand=null;srcFiles=[];records=[];fileNames=[];isExample=false;for(const u of new Set(photos.user.values()))URL.revokeObjectURL(u);photos.user.clear();$('#msg').textContent='';render();});
+$('#b-clear').addEventListener('click',()=>{if(srcFiles.length&&!confirm('Убрать загруженные файлы?'))return;orderBrand=null;allCards=false;srcFiles=[];records=[];fileNames=[];isExample=false;for(const u of new Set(photos.user.values()))URL.revokeObjectURL(u);photos.user.clear();$('#msg').textContent='';render();});
 document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{view=b.dataset.view;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));$('#cards').hidden=view!=='cards';$('#tblwrap').hidden=view!=='table';}));
 if(CLIENT){$('#clientline').textContent='Для '+CLIENT;$('#clientline').hidden=false;}
 const PBASE=(document.querySelector('meta[name="sp-photos"]')||{}).content||'';
