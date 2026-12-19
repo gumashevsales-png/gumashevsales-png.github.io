@@ -603,7 +603,7 @@ drop.addEventListener('drop',e=>{if(e.dataTransfer.files.length)readFiles([...e.
 ['#s-target','#s-floor','#s-up'].forEach(id=>$(id).addEventListener('input',render));
 $('#f-brand').addEventListener('change',renderTable);$('#f-status').addEventListener('change',renderTable);$('#curve-brand').addEventListener('change',renderCurve);
 $('#b-sample').addEventListener('click',sample);
-$('#b-clear').addEventListener('click',()=>{srcFiles=[];records=[];fileNames=[];isExample=false;for(const u of new Set(photos.user.values()))URL.revokeObjectURL(u);photos.user.clear();$('#msg').textContent='';render();});
+$('#b-clear').addEventListener('click',()=>{orderBrand=null;srcFiles=[];records=[];fileNames=[];isExample=false;for(const u of new Set(photos.user.values()))URL.revokeObjectURL(u);photos.user.clear();$('#msg').textContent='';render();});
 document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{view=b.dataset.view;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));$('#cards').hidden=view!=='cards';$('#tblwrap').hidden=view!=='table';}));
 if(CLIENT){$('#clientline').textContent='Для '+CLIENT;$('#clientline').hidden=false;}
 const PBASE=(document.querySelector('meta[name="sp-photos"]')||{}).content||'';
@@ -663,7 +663,7 @@ document.addEventListener('keydown', e => {
 
 document.addEventListener('click', e => {
   if (!orderBrand) return;
-  if (e.target.closest('#olist') || e.target.closest('button.tab') || e.target.closest('#ordernote details')) return;
+  if (e.target.closest('#ordernote')) return;   // any click inside the block keeps the list open
   orderBrand = null;
   orderNote();
 });
