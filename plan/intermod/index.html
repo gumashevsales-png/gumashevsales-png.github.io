@@ -344,27 +344,42 @@ function orderList(name){
     body.append(el('div','sub',[o.descr,o.price?'€'+fmt(o.price):''].filter(Boolean).join(' · ')));
     const sizes=el('div','osizes');for(const k of Object.keys(o.sizes).sort(cmpSize)){const x=el('span','osize');x.append(el('small',null,k),el('b',null,String(o.sizes[k])));sizes.append(x);}
     body.append(sizes,el('div','sub','Всего: '+sum(o)+' шт.'));
+    const l = last ? last.lines.find(x => x.brand===o.brand && x.model===o.model && x.fabric===o.fabric && x.colour===o.colour) : null;
+    if(l){
+      body.append(el('div','sub','Продано: '+fmt(l.sold)+' · Остаток: '+fmt(l.stock)+' · '+pct(l.st)));
+      if(l.status) body.append(el('span','pill p'+l.status, ST_LABEL[l.status]));
+      if(l.qty) body.append(el('div','reo','Дозаказ: '+fmt(l.qty)+' шт.'));
+    }
     c.append(body);grid.append(c);}
   panel.append(grid);return panel;
 }
+function refreshOrderList(){
+  const old=document.getElementById('olist');if(old)old.remove();
+  const box=$('#ordernote');
+  if(orderBrand)box.append(orderList(orderBrand));
+}
+function paintTab(b){const open=orderBrand===b.dataset.brand;
+  b.classList.toggle('open',open);b.setAttribute('aria-expanded',String(open));b.textContent=b.dataset.label+(open?' ▴':' ▾');}
 function orderNote(){
   if(!ORDER)return;
+  const y=window.scrollY; // rebuilding the block must not move the page
   const box=$('#ordernote');box.hidden=false;box.replaceChildren();
   const by=new Map();for(const o of ORDER){const q=Object.values(o.sizes).reduce((a,b)=>a+b,0);const b=by.get(o.brand)||[0,0];b[0]+=q;b[1]++;by.set(o.brand,b);}
   const all=[...by.values()].reduce((a,b)=>a+b[0],0);
   const loaded=new Set((last?last.brands:[]).map(b=>b.brand));
   box.append(el('strong',null,'Ваш заказ FW26-27 уже здесь: '+all+' шт.'));
-  const chips=el('div','files');for(const [name,[q,n]] of by){const open=orderBrand===name;
-    const b=el('button','chip tab'+(loaded.has(name)?' on':'')+(open?' open':''),name+' · '+q+' шт.'+(loaded.has(name)?' · продажи загружены':'')+(open?' ▴':' ▾'));
-    b.type='button';b.dataset.brand=name;b.setAttribute('aria-expanded',String(open));
-    b.addEventListener('click',()=>{orderBrand=open?null:name;orderNote();const t=[...box.querySelectorAll('button.tab')].find(x=>x.dataset.brand===name);if(t)t.focus({preventScroll:true});});
+  const chips=el('div','files');for(const [name,[q,n]] of by){
+    const b=el('button','chip tab'+(loaded.has(name)?' on':''));
+    b.type='button';b.dataset.brand=name;b.dataset.label=name+' · '+q+' шт.'+(loaded.has(name)?' · продажи загружены':'');paintTab(b);
+    b.addEventListener('click',()=>{orderBrand=orderBrand===name?null:name;chips.querySelectorAll('button.tab').forEach(paintTab);refreshOrderList();});
     chips.append(b);}
   box.append(chips,el('span','sub','Нажмите на марку, чтобы увидеть заказанные модели.'));
-  if(orderBrand)box.append(orderList(orderBrand));
   box.append(el('span','sub','Загрузите выгрузку продаж из 1С в Excel или CSV (с начала сезона). Нужны модель или артикул (можно в названии товара или штрихкоде), цвет, размер и количество. Пришедшее количество и цены подставятся из заказа.'));
   if(orderInfo.nosize)box.append(el('span','msg','Без распознанного размера: '+orderInfo.nosize+' строк — они учтены по модели, но не по размерам.'));
   if(orderInfo.unmatched.length){const d=el('details');d.append(el('summary',null,'Не найдено в заказе FW26-27: '+orderInfo.unmatched.length+' строк (не учтены)'));
     d.append(el('p',null,orderInfo.unmatched.slice(0,40).join('; ')+(orderInfo.unmatched.length>40?' …':'')));box.append(d);}
+  refreshOrderList();
+  window.scrollTo({top:y,behavior:'instant'});
 }
 
 
@@ -620,6 +635,23 @@ $('#b-send').addEventListener('click',async()=>{
     msg.className='msg ok';msg.textContent='План отправлен менеджеру. Спасибо!';
   }catch(e){msg.className='msg';msg.textContent=e&&e.message==='too_large'?'Файлы слишком большие для отправки. Пришлите их менеджеру почтой.':'Не удалось отправить план. Проверьте интернет и нажмите ещё раз.';}
   finally{sending=false;b.disabled=false;b.textContent=t0;}
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && orderBrand) {
+    const name = orderBrand;
+    orderBrand = null;
+    orderNote();
+    const t = [...document.querySelectorAll('#ordernote button.tab')].find(x => x.dataset.brand === name);
+    if (t) t.focus({preventScroll:true});
+  }
+});
+
+document.addEventListener('click', e => {
+  if (!orderBrand) return;
+  if (e.target.closest('#olist') || e.target.closest('button.tab')) return;
+  orderBrand = null;
+  orderNote();
 });
 
 (async()=>{if(await loadOrder()){$('#b-sample').hidden=true;render();}else{const e=$('#msg').textContent;sample();if(e)$('#msg').textContent=e;}})();
